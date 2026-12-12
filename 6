@@ -1,0 +1,696 @@
+-- LocalScript: วางไว้ใน StarterPlayer -> StarterPlayerScripts
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+if PlayerGui:FindFirstChild("MinecraftHitboxUI") then
+	PlayerGui.MinecraftHitboxUI:Destroy()
+end
+
+-- =====================================================================
+-- 1. การตั้งค่าหลัก (Configuration)
+-- =====================================================================
+local Config = {
+	HeadEnabled = false,
+	HeadSize = 4,
+
+	BodyEnabled = false,
+	BodySize = 5,
+
+	BotEspEnabled = false, -- ฟังก์ชันมองหาบอท/เอมบอททะลุกำแพง
+
+	Hue = 0,          -- 0.0 - 1.0 (สีบนแถบสีรุ้ง)
+	Saturation = 1,   -- ความสดของสี
+	Value = 1,        -- ความสว่างของสี
+	Strength = 0.5    -- 0.0 = อ่อนมาก (โปร่งใสเหมือนไม่มี แต่ Hitbox ยังอยู่), 1.0 = เข้มจัด
+}
+
+local function GetColor()
+	return Color3.fromHSV(Config.Hue, Config.Saturation, Config.Value)
+end
+
+local function GetTransparency()
+	local s = math.clamp(Config.Strength, 0, 1)
+	return 0.98 - (s * 0.83)
+end
+
+-- =====================================================================
+-- 2. สร้างหน้าต่างหลักสไตล์ Minecraft (ไม่หายเมื่อตาย / ย่อได้ / เลื่อนได้)
+-- =====================================================================
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "MinecraftHitboxUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Parent = PlayerGui
+
+local ToggleBtn = Instance.new("TextButton")
+ToggleBtn.Size = UDim2.new(0, 110, 0, 32)
+ToggleBtn.Position = UDim2.new(0, 15, 0, 15)
+ToggleBtn.BackgroundColor3 = Color3.fromRGB(110, 110, 110)
+ToggleBtn.BorderColor3 = Color3.fromRGB(25, 25, 25)
+ToggleBtn.BorderSizePixel = 3
+ToggleBtn.Font = Enum.Font.Code
+ToggleBtn.Text = "[ MC MENU ]"
+ToggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ToggleBtn.TextSize = 13
+ToggleBtn.ZIndex = 25
+ToggleBtn.Parent = ScreenGui
+
+local FULL_SIZE = UDim2.new(0, 344, 0, 385)
+local MINI_SIZE = UDim2.new(0, 344, 0, 34)
+local isMinimized = false
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Size = FULL_SIZE
+MainFrame.Position = UDim2.new(0.5, -172, 0.5, -192)
+MainFrame.BackgroundColor3 = Color3.fromRGB(110, 182, 255)
+MainFrame.BorderColor3 = Color3.fromRGB(0, 0, 0)
+MainFrame.BorderSizePixel = 4
+MainFrame.ClipsDescendants = true
+MainFrame.Active = false
+MainFrame.Draggable = false
+MainFrame.ZIndex = 5
+MainFrame.Parent = ScreenGui
+
+local InnerStroke = Instance.new("UIStroke")
+InnerStroke.Color = Color3.fromRGB(70, 70, 70)
+InnerStroke.Thickness = 2
+InnerStroke.Parent = MainFrame
+
+-- =====================================================================
+-- 3. ฉากป่าไม้ Minecraft สมจริง + รังผึ้ง + ผึ้ง (เข้ารัง 2-3 วิ) + นก
+-- =====================================================================
+local ForestBg = Instance.new("Frame")
+ForestBg.Size = UDim2.new(1, 0, 1, 0)
+ForestBg.BackgroundTransparency = 1
+ForestBg.ZIndex = 6
+ForestBg.Parent = MainFrame
+
+-- ชั้นพื้น: หญ้า -> ดิน -> หิน สไตล์บล็อก Minecraft
+local GrassLayer = Instance.new("Frame")
+GrassLayer.Size = UDim2.new(1, 0, 0, 10)
+GrassLayer.Position = UDim2.new(0, 0, 1, -30)
+GrassLayer.BackgroundColor3 = Color3.fromRGB(82, 152, 50)
+GrassLayer.BorderColor3 = Color3.fromRGB(40, 78, 22)
+GrassLayer.BorderSizePixel = 1
+GrassLayer.ZIndex = 7
+GrassLayer.Parent = ForestBg
+
+local DirtLayer = Instance.new("Frame")
+DirtLayer.Size = UDim2.new(1, 0, 0, 11)
+DirtLayer.Position = UDim2.new(0, 0, 1, -20)
+DirtLayer.BackgroundColor3 = Color3.fromRGB(112, 74, 42)
+DirtLayer.BorderSizePixel = 0
+DirtLayer.ZIndex = 7
+DirtLayer.Parent = ForestBg
+
+local StoneLayer = Instance.new("Frame")
+StoneLayer.Size = UDim2.new(1, 0, 0, 9)
+StoneLayer.Position = UDim2.new(0, 0, 1, -9)
+StoneLayer.BackgroundColor3 = Color3.fromRGB(115, 115, 115)
+StoneLayer.BorderSizePixel = 0
+StoneLayer.ZIndex = 7
+StoneLayer.Parent = ForestBg
+
+-- ฟังก์ชันสร้างต้นไม้บล็อกหลายชั้นใบ + รังผึ้ง
+local function MakeMinecraftTree(xPos, scale, hasBeeNest)
+	local tree = Instance.new("Frame")
+	tree.Size = UDim2.new(0, 78 * scale, 0, 130 * scale)
+	tree.Position = UDim2.new(0, xPos, 1, -30 - (130 * scale))
+	tree.BackgroundTransparency = 1
+	tree.ZIndex = 7
+	tree.Parent = ForestBg
+
+	-- ลำต้น + กิ่งยื่นไปทางรังผึ้ง
+	local trunk = Instance.new("Frame")
+	trunk.Size = UDim2.new(0, 14 * scale, 0, 62 * scale)
+	trunk.Position = UDim2.new(0.5, -7 * scale, 1, -62 * scale)
+	trunk.BackgroundColor3 = Color3.fromRGB(92, 61, 34)
+	trunk.BorderColor3 = Color3.fromRGB(45, 28, 14)
+	trunk.BorderSizePixel = 1
+	trunk.ZIndex = 7
+	trunk.Parent = tree
+
+	-- พุ่มใบไม้ 3 ชั้นให้ดูสมจริงขึ้น
+	local leafBottom = Instance.new("Frame")
+	leafBottom.Size = UDim2.new(0, 72 * scale, 0, 32 * scale)
+	leafBottom.Position = UDim2.new(0.5, -36 * scale, 0, 44 * scale)
+	leafBottom.BackgroundColor3 = Color3.fromRGB(52, 118, 38)
+	leafBottom.BorderColor3 = Color3.fromRGB(26, 64, 18)
+	leafBottom.BorderSizePixel = 1
+	leafBottom.ZIndex = 8
+	leafBottom.Parent = tree
+
+	local leafMid = Instance.new("Frame")
+	leafMid.Size = UDim2.new(0, 54 * scale, 0, 28 * scale)
+	leafMid.Position = UDim2.new(0.5, -27 * scale, 0, 22 * scale)
+	leafMid.BackgroundColor3 = Color3.fromRGB(64, 138, 46)
+	leafMid.BorderColor3 = Color3.fromRGB(26, 64, 18)
+	leafMid.BorderSizePixel = 1
+	leafMid.ZIndex = 8
+	leafMid.Parent = tree
+
+	local leafTop = Instance.new("Frame")
+	leafTop.Size = UDim2.new(0, 34 * scale, 0, 22 * scale)
+	leafTop.Position = UDim2.new(0.5, -17 * scale, 0, 4 * scale)
+	leafTop.BackgroundColor3 = Color3.fromRGB(78, 156, 54)
+	leafTop.BorderColor3 = Color3.fromRGB(26, 64, 18)
+	leafTop.BorderSizePixel = 1
+	leafTop.ZIndex = 8
+	leafTop.Parent = tree
+
+	local nest = nil
+	if hasBeeNest then
+		local branch = Instance.new("Frame")
+		branch.Size = UDim2.new(0, 14 * scale, 0, 6 * scale)
+		branch.Position = UDim2.new(0.5, 6 * scale, 0, 64 * scale)
+		branch.BackgroundColor3 = Color3.fromRGB(92, 61, 34)
+		branch.BorderSizePixel = 0
+		branch.ZIndex = 8
+		branch.Parent = tree
+
+		nest = Instance.new("Frame")
+		nest.Size = UDim2.new(0, 14 * scale, 0, 16 * scale)
+		nest.Position = UDim2.new(0.5, 13 * scale, 0, 68 * scale)
+		nest.BackgroundColor3 = Color3.fromRGB(216, 152, 42)
+		nest.BorderColor3 = Color3.fromRGB(102, 64, 12)
+		nest.BorderSizePixel = 1
+		nest.ZIndex = 9
+		nest.Parent = tree
+
+		local hole = Instance.new("Frame")
+		hole.Size = UDim2.new(0, 4 * scale, 0, 4 * scale)
+		hole.Position = UDim2.new(0.5, -2 * scale, 0.65, 0)
+		hole.BackgroundColor3 = Color3.fromRGB(48, 28, 8)
+		hole.BorderSizePixel = 0
+		hole.ZIndex = 10
+		hole.Parent = nest
+	end
+
+	return nest
+end
+
+local nestLeft = MakeMinecraftTree(14, 0.95, true)
+MakeMinecraftTree(132, 0.72, false)
+local nestRight = MakeMinecraftTree(242, 0.92, true)
+
+-- ผึ้งที่มีระบบบินเข้ารัง 2-3 วินาทีแล้วค่อยบินออกมา
+local bees = {}
+for idx, nestObj in ipairs({nestLeft, nestRight}) do
+	if nestObj then
+		for b = 1, 2 do
+			local bee = Instance.new("Frame")
+			bee.Size = UDim2.new(0, 8, 0, 5)
+			bee.BackgroundColor3 = Color3.fromRGB(255, 215, 0)
+			bee.BorderColor3 = Color3.fromRGB(20, 20, 20)
+			bee.BorderSizePixel = 1
+			bee.ZIndex = 10
+			bee.Parent = ForestBg
+
+			local stripe = Instance.new("Frame")
+			stripe.Size = UDim2.new(0, 2, 1, 0)
+			stripe.Position = UDim2.new(0.45, 0, 0, 0)
+			stripe.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+			stripe.BorderSizePixel = 0
+			stripe.ZIndex = 11
+			stripe.Parent = bee
+
+			table.insert(bees, {
+				Frame = bee,
+				Nest = nestObj,
+				Phase = idx * 1.5 + b * 2.1,
+				Rx = 16 + b * 8,
+				Ry = 9 + b * 4,
+				State = "FLYING", -- "FLYING" หรือ "IN_NEST"
+				StateTimer = 4 + (b * 1.5)
+			})
+		end
+	end
+end
+
+-- นกบินไปบินมาในป่า
+local birds = {}
+for i = 1, 3 do
+	local bird = Instance.new("Frame")
+	bird.Size = UDim2.new(0, 10, 0, 5)
+	bird.BackgroundColor3 = Color3.fromRGB(245, 245, 245)
+	bird.BorderColor3 = Color3.fromRGB(45, 45, 45)
+	bird.BorderSizePixel = 1
+	bird.ZIndex = 9
+	bird.Parent = ForestBg
+
+	local wing = Instance.new("Frame")
+	wing.Size = UDim2.new(0, 5, 0, 3)
+	wing.Position = UDim2.new(0.25, 0, 0, -2)
+	wing.BackgroundColor3 = Color3.fromRGB(210, 210, 210)
+	wing.BorderSizePixel = 0
+	wing.ZIndex = 10
+	wing.Parent = bird
+
+	table.insert(birds, {
+		Frame = bird,
+		Wing = wing,
+		BaseY = 46 + (i * 22),
+		Speed = 52 + (i * 14),
+		StartX = i * 95
+	})
+end
+
+-- =====================================================================
+-- 4. แถบหัวข้อ + ปุ่มย่อหน้าต่าง [-] / [+] + พื้นที่เลื่อนขึ้น-ลง
+-- =====================================================================
+local HeaderBar = Instance.new("Frame")
+HeaderBar.Size = UDim2.new(1, -8, 0, 26)
+HeaderBar.Position = UDim2.new(0, 4, 0, 4)
+HeaderBar.BackgroundColor3 = Color3.fromRGB(55, 55, 55)
+HeaderBar.BorderColor3 = Color3.fromRGB(20, 20, 20)
+HeaderBar.BorderSizePixel = 2
+HeaderBar.ZIndex = 14
+HeaderBar.Parent = MainFrame
+
+local TitleLabel = Instance.new("TextLabel")
+TitleLabel.Size = UDim2.new(1, -34, 1, 0)
+TitleLabel.Position = UDim2.new(0, 6, 0, 0)
+TitleLabel.BackgroundTransparency = 1
+TitleLabel.Font = Enum.Font.Code
+TitleLabel.Text = "MC FOREST + BOT ESP"
+TitleLabel.TextColor3 = Color3.fromRGB(255, 255, 85)
+TitleLabel.TextSize = 13
+TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+TitleLabel.ZIndex = 15
+TitleLabel.Parent = HeaderBar
+
+local MinimizeBtn = Instance.new("TextButton")
+MinimizeBtn.Size = UDim2.new(0, 22, 0, 20)
+MinimizeBtn.Position = UDim2.new(1, -24, 0, 3)
+MinimizeBtn.BackgroundColor3 = Color3.fromRGB(130, 130, 130)
+MinimizeBtn.BorderColor3 = Color3.fromRGB(20, 20, 20)
+MinimizeBtn.BorderSizePixel = 2
+MinimizeBtn.Font = Enum.Font.Code
+MinimizeBtn.Text = "-"
+MinimizeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+MinimizeBtn.TextSize = 14
+MinimizeBtn.ZIndex = 15
+MinimizeBtn.Parent = HeaderBar
+
+local ScrollArea = Instance.new("ScrollingFrame")
+ScrollArea.Size = UDim2.new(1, -12, 1, -38)
+ScrollArea.Position = UDim2.new(0, 6, 0, 34)
+ScrollArea.BackgroundTransparency = 1
+ScrollArea.BorderSizePixel = 0
+ScrollArea.ScrollBarThickness = 5
+ScrollArea.ScrollBarImageColor3 = Color3.fromRGB(235, 235, 235)
+ScrollArea.CanvasSize = UDim2.new(0, 0, 0, 455)
+ScrollArea.ZIndex = 13
+ScrollArea.Parent = MainFrame
+
+MinimizeBtn.MouseButton1Click:Connect(function()
+	isMinimized = not isMinimized
+	MainFrame.Size = isMinimized and MINI_SIZE or FULL_SIZE
+	ScrollArea.Visible = not isMinimized
+	MinimizeBtn.Text = isMinimized and "+" or "-"
+end)
+
+ToggleBtn.MouseButton1Click:Connect(function()
+	MainFrame.Visible = not MainFrame.Visible
+end)
+
+-- ตัวช่วยสร้างปุ่มและแถบเลื่อนแบบสั้นกระชับ
+local function MakeButton(text, yPos)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, -10, 0, 30)
+	btn.Position = UDim2.new(0, 2, 0, yPos)
+	btn.BackgroundColor3 = Color3.fromRGB(115, 115, 115)
+	btn.BorderColor3 = Color3.fromRGB(25, 25, 25)
+	btn.BorderSizePixel = 2
+	btn.Font = Enum.Font.Code
+	btn.Text = text
+	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	btn.TextSize = 13
+	btn.ZIndex = 14
+	btn.Parent = ScrollArea
+	return btn
+end
+
+local function MakeSlider(labelText, yPos, minV, maxV, startV, fmt, onChange)
+	local box = Instance.new("Frame")
+	box.Size = UDim2.new(1, -10, 0, 38)
+	box.Position = UDim2.new(0, 2, 0, yPos)
+	box.BackgroundTransparency = 1
+	box.ZIndex = 14
+	box.Parent = ScrollArea
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, 0, 0, 16)
+	lbl.BackgroundTransparency = 1
+	lbl.Font = Enum.Font.Code
+	lbl.Text = labelText .. ": " .. string.format(fmt, startV)
+	lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+	lbl.TextStrokeTransparency = 0.25
+	lbl.TextSize = 12
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.ZIndex = 14
+	lbl.Parent = box
+
+	local bar = Instance.new("TextButton")
+	bar.Size = UDim2.new(1, 0, 0, 16)
+	bar.Position = UDim2.new(0, 0, 0, 18)
+	bar.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+	bar.BorderColor3 = Color3.fromRGB(15, 15, 15)
+	bar.BorderSizePixel = 2
+	bar.Text = ""
+	bar.AutoButtonColor = false
+	bar.ZIndex = 14
+	bar.Parent = box
+
+	local ratio = math.clamp((startV - minV) / (maxV - minV), 0, 1)
+
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.new(ratio, 0, 1, 0)
+	fill.BackgroundColor3 = Color3.fromRGB(85, 170, 85)
+	fill.BorderSizePixel = 0
+	fill.ZIndex = 15
+	fill.Parent = bar
+
+	local knob = Instance.new("Frame")
+	knob.Size = UDim2.new(0, 9, 1, 4)
+	knob.Position = UDim2.new(ratio, -4.5, 0, -2)
+	knob.BackgroundColor3 = Color3.fromRGB(220, 220, 220)
+	knob.BorderColor3 = Color3.fromRGB(0, 0, 0)
+	knob.BorderSizePixel = 2
+	knob.ZIndex = 16
+	knob.Parent = bar
+
+	local dragging = false
+	local function applyInput(input)
+		local r = math.clamp((input.Position.X - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
+		local val = minV + (maxV - minV) * r
+		fill.Size = UDim2.new(r, 0, 1, 0)
+		knob.Position = UDim2.new(r, -4.5, 0, -2)
+		lbl.Text = labelText .. ": " .. string.format(fmt, val)
+		onChange(val)
+	end
+
+	bar.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			applyInput(input)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			applyInput(input)
+		end
+	end)
+end
+
+-- =====================================================================
+-- 5. ปุ่มฟังก์ชัน: ฮิตบล็อกหัว / ฮิตบล็อกตัว / มองหาบอท (Bot ESP)
+-- =====================================================================
+local HeadBtn = MakeButton("Head Hitbox: [ OFF ]", 4)
+HeadBtn.MouseButton1Click:Connect(function()
+	Config.HeadEnabled = not Config.HeadEnabled
+	HeadBtn.Text = Config.HeadEnabled and "Head Hitbox: [ ON ]" or "Head Hitbox: [ OFF ]"
+	HeadBtn.BackgroundColor3 = Config.HeadEnabled and Color3.fromRGB(70, 140, 70) or Color3.fromRGB(115, 115, 115)
+end)
+
+MakeSlider("Head Size (ขนาดหัว)", 38, 1, 15, Config.HeadSize, "%.1f", function(v)
+	Config.HeadSize = v
+end)
+
+local BodyBtn = MakeButton("Body Hitbox: [ OFF ]", 82)
+BodyBtn.MouseButton1Click:Connect(function()
+	Config.BodyEnabled = not Config.BodyEnabled
+	BodyBtn.Text = Config.BodyEnabled and "Body Hitbox: [ ON ]" or "Body Hitbox: [ OFF ]"
+	BodyBtn.BackgroundColor3 = Config.BodyEnabled and Color3.fromRGB(70, 140, 70) or Color3.fromRGB(115, 115, 115)
+end)
+
+MakeSlider("Body Size (ขนาดตัว)", 116, 2, 20, Config.BodySize, "%.1f", function(v)
+	Config.BodySize = v
+end)
+
+local BotEspBtn = MakeButton("Bot / Aimbot ESP: [ OFF ]", 160)
+BotEspBtn.MouseButton1Click:Connect(function()
+	Config.BotEspEnabled = not Config.BotEspEnabled
+	BotEspBtn.Text = Config.BotEspEnabled and "Bot / Aimbot ESP: [ ON ]" or "Bot / Aimbot ESP: [ OFF ]"
+	BotEspBtn.BackgroundColor3 = Config.BotEspEnabled and Color3.fromRGB(70, 140, 70) or Color3.fromRGB(115, 115, 115)
+end)
+
+-- =====================================================================
+-- 6. แถบเลือกสีรุ้ง + ปรับเข้ม/อ่อน (อ่อนมาก = จางเหมือนไม่มี แต่ Hitbox ยังอยู่)
+-- =====================================================================
+local ColorLbl = Instance.new("TextLabel")
+ColorLbl.Size = UDim2.new(1, -10, 0, 16)
+ColorLbl.Position = UDim2.new(0, 2, 0, 198)
+ColorLbl.BackgroundTransparency = 1
+ColorLbl.Font = Enum.Font.Code
+ColorLbl.Text = "Color Bar (เลือกสีบนแถบ)"
+ColorLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+ColorLbl.TextStrokeTransparency = 0.25
+ColorLbl.TextSize = 12
+ColorLbl.TextXAlignment = Enum.TextXAlignment.Left
+ColorLbl.ZIndex = 14
+ColorLbl.Parent = ScrollArea
+
+local ColorBar = Instance.new("TextButton")
+ColorBar.Size = UDim2.new(1, -10, 0, 22)
+ColorBar.Position = UDim2.new(0, 2, 0, 216)
+ColorBar.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+ColorBar.BorderColor3 = Color3.fromRGB(15, 15, 15)
+ColorBar.BorderSizePixel = 2
+ColorBar.Text = ""
+ColorBar.AutoButtonColor = false
+ColorBar.ZIndex = 14
+ColorBar.Parent = ScrollArea
+
+local Rainbow = Instance.new("UIGradient")
+Rainbow.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 0, 0)),
+	ColorSequenceKeypoint.new(0.17, Color3.fromRGB(255, 255, 0)),
+	ColorSequenceKeypoint.new(0.33, Color3.fromRGB(0, 255, 0)),
+	ColorSequenceKeypoint.new(0.50, Color3.fromRGB(0, 255, 255)),
+	ColorSequenceKeypoint.new(0.67, Color3.fromRGB(0, 0, 255)),
+	ColorSequenceKeypoint.new(0.83, Color3.fromRGB(255, 0, 255)),
+	ColorSequenceKeypoint.new(1.00, Color3.fromRGB(255, 0, 0))
+})
+Rainbow.Parent = ColorBar
+
+local PickerKnob = Instance.new("Frame")
+PickerKnob.Size = UDim2.new(0, 7, 1, 4)
+PickerKnob.Position = UDim2.new(Config.Hue, -3.5, 0, -2)
+PickerKnob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+PickerKnob.BorderColor3 = Color3.fromRGB(0, 0, 0)
+PickerKnob.BorderSizePixel = 2
+PickerKnob.ZIndex = 16
+PickerKnob.Parent = ColorBar
+
+local PreviewBox = Instance.new("TextLabel")
+PreviewBox.Size = UDim2.new(1, -10, 0, 24)
+PreviewBox.Position = UDim2.new(0, 2, 0, 244)
+PreviewBox.BackgroundColor3 = GetColor()
+PreviewBox.BackgroundTransparency = GetTransparency()
+PreviewBox.BorderColor3 = Color3.fromRGB(20, 20, 20)
+PreviewBox.BorderSizePixel = 2
+PreviewBox.Font = Enum.Font.Code
+PreviewBox.Text = "PREVIEW (อ่อน = จางเหมือนไม่มี)"
+PreviewBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+PreviewBox.TextStrokeTransparency = 0.25
+PreviewBox.TextSize = 12
+PreviewBox.ZIndex = 15
+PreviewBox.Parent = ScrollArea
+
+local function UpdatePreview()
+	PreviewBox.BackgroundColor3 = GetColor()
+	PreviewBox.BackgroundTransparency = GetTransparency()
+end
+
+local picking = false
+local function pickColor(input)
+	local r = math.clamp((input.Position.X - ColorBar.AbsolutePosition.X) / ColorBar.AbsoluteSize.X, 0, 1)
+	Config.Hue = r
+	PickerKnob.Position = UDim2.new(r, -3.5, 0, -2)
+	UpdatePreview()
+end
+
+ColorBar.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		picking = true
+		pickColor(input)
+	end
+end)
+UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		picking = false
+	end
+end)
+UserInputService.InputChanged:Connect(function(input)
+	if picking and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		pickColor(input)
+	end
+end)
+
+MakeSlider("Intensity (0=อ่อนมาก, 100=เข้ม)", 274, 0, 100, Config.Strength * 100, "%.0f%%", function(v)
+	Config.Strength = v / 100
+	UpdatePreview()
+end)
+
+MakeSlider("Brightness (ความสว่างสี)", 318, 0.2, 1, Config.Value, "%.2f", function(v)
+	Config.Value = v
+	UpdatePreview()
+end)
+
+-- =====================================================================
+-- 7. ฟังก์ชันช่วยหาบอท/เป้าหมาย และอัปเดต ESP ทะลุกำแพง
+-- =====================================================================
+local function UpdateTargetEsp(model, color, transparency)
+	local hrp = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChildWhichIsA("BasePart")
+	local highlight = model:FindFirstChild("MCBotHighlight")
+	local tag = hrp and hrp:FindFirstChild("MCBotTag")
+
+	if not Config.BotEspEnabled then
+		if highlight then highlight:Destroy() end
+		if tag then tag:Destroy() end
+		return
+	end
+
+	if not highlight then
+		highlight = Instance.new("Highlight")
+		highlight.Name = "MCBotHighlight"
+		highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop -- มองเห็นได้ทุกที่ทะลุกำแพง
+		highlight.Parent = model
+	end
+	highlight.FillColor = color
+	highlight.OutlineColor = Color3.new(1, 1, 1)
+	highlight.FillTransparency = transparency
+	highlight.OutlineTransparency = math.clamp(transparency * 0.5, 0, 0.85)
+
+	if hrp and hrp:IsA("BasePart") then
+		if not tag then
+			tag = Instance.new("BillboardGui")
+			tag.Name = "MCBotTag"
+			tag.Size = UDim2.new(0, 110, 0, 22)
+			tag.StudsOffset = Vector3.new(0, 3.2, 0)
+			tag.AlwaysOnTop = true
+			tag.Parent = hrp
+
+			local txt = Instance.new("TextLabel")
+			txt.Name = "Label"
+			txt.Size = UDim2.new(1, 0, 1, 0)
+			txt.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+			txt.BackgroundTransparency = 0.35
+			txt.BorderSizePixel = 1
+			txt.Font = Enum.Font.Code
+			txt.TextSize = 11
+			txt.TextColor3 = Color3.new(1, 1, 1)
+			txt.Parent = tag
+		end
+
+		local myRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+		local dist = myRoot and math.floor((myRoot.Position - hrp.Position).Magnitude) or 0
+		local lbl = tag:FindFirstChild("Label")
+		if lbl then
+			lbl.Text = string.format("[BOT] %s (%dm)", model.Name, dist)
+			lbl.TextColor3 = color
+		end
+	end
+end
+
+-- =====================================================================
+-- 8. ลูปหลัก: ผึ้งเข้ารัง 2-3 วิ + นกบิน + Hitbox + มองหาบอททุกที่
+-- =====================================================================
+RunService.RenderStepped:Connect(function(dt)
+	local now = os.clock()
+	local currentColor = GetColor()
+	local currentTrans = GetTransparency()
+
+	-- อัปเดตผึ้ง: บินวนสักพัก -> บินเข้ารัง 2-3 วินาที -> บินออกมาใหม่
+	for _, b in ipairs(bees) do
+		b.StateTimer -= dt
+		if b.StateTimer <= 0 then
+			if b.State == "FLYING" then
+				b.State = "IN_NEST"
+				b.StateTimer = math.random(20, 30) / 10 -- อยู่ในรัง 2.0 - 3.0 วินาที
+			else
+				b.State = "FLYING"
+				b.StateTimer = math.random(40, 65) / 10
+			end
+		end
+
+		if b.State == "IN_NEST" then
+			b.Frame.Visible = false
+		else
+			b.Frame.Visible = true
+			local nPos = b.Nest.AbsolutePosition - MainFrame.AbsolutePosition
+			local bx = nPos.X + 3 + math.cos(now * 2.5 + b.Phase) * b.Rx
+			local by = nPos.Y + 3 + math.sin(now * 4.0 + b.Phase) * b.Ry
+			b.Frame.Position = UDim2.fromOffset(bx, by)
+		end
+	end
+
+	-- อัปเดตนกบินไปบินมาในกรอบหน้าต่าง
+	local w = math.max(MainFrame.AbsoluteSize.X, 100)
+	for _, bird in ipairs(birds) do
+		local bx = ((now * bird.Speed + bird.StartX) % (w + 20)) - 10
+		local by = bird.BaseY + math.sin(now * 3.5 + bird.StartX) * 6
+		bird.Frame.Position = UDim2.fromOffset(bx, by)
+		bird.Wing.Position = UDim2.new(0.25, 0, 0, math.sin(now * 15 + bird.StartX) * 2 - 2)
+	end
+
+	-- ค้นหาตัวละครอื่นและบอท (NPC / Humanoid ที่ไม่ใช่ตัวเรา) ใน Workspace
+	local playerCharacters = {}
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and plr.Character then
+			playerCharacters[plr.Character] = true
+		end
+	end
+
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if obj:IsA("Model") and obj ~= LocalPlayer.Character then
+			local hum = obj:FindFirstChildWhichIsA("Humanoid")
+			local head = obj:FindFirstChild("Head")
+			local hrp = obj:FindFirstChild("HumanoidRootPart")
+
+			if hum and (head or hrp) then
+				-- ขยาย Hitbox หัว
+				if head and head:IsA("BasePart") then
+					if Config.HeadEnabled then
+						head.Size = Vector3.new(Config.HeadSize, Config.HeadSize, Config.HeadSize)
+						head.Color = currentColor
+						head.Transparency = currentTrans
+						head.Material = Enum.Material.Neon
+						head.CanCollide = false
+					elseif playerCharacters[obj] then
+						head.Size = Vector3.new(1.2, 1, 1)
+						head.Transparency = 0
+						head.Material = Enum.Material.Plastic
+					end
+				end
+
+				-- ขยาย Hitbox ตัว
+				if hrp and hrp:IsA("BasePart") then
+					if Config.BodyEnabled then
+						hrp.Size = Vector3.new(Config.BodySize, Config.BodySize, Config.BodySize)
+						hrp.Color = currentColor
+						hrp.Transparency = currentTrans
+						hrp.Material = Enum.Material.Neon
+						hrp.CanCollide = false
+					elseif playerCharacters[obj] then
+						hrp.Size = Vector3.new(2, 2, 1)
+						hrp.Transparency = 1
+					end
+				end
+
+				-- มองหาบอท/เป้าหมายทะลุกำแพงได้ทุกที่
+				UpdateTargetEsp(obj, currentColor, currentTrans)
+			end
+		end
+	end
+end)
