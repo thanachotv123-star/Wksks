@@ -1,0 +1,338 @@
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+-- ==========================================
+-- การตั้งค่าเริ่มต้น (ปรับเปลี่ยนได้จาก UI)
+-- ==========================================
+local config = {
+	HeadEnabled = false,
+	HeadSize = 3,
+	BodyEnabled = false,
+	BodySize = 3,
+	Color = Color3.fromRGB(255, 65, 65),
+	Transparency = 0.5, -- 0 = ทึบสุด, 1 = โปร่งใสสุด
+}
+
+local originalSizes = {} -- เก็บขนาดเดิมของ Head และ HumanoidRootPart / Torso
+
+-- ==========================================
+-- สร้างหน้าต่าง UI สไตล์บล็อก / Minecraft
+-- ==========================================
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "MinecraftHitboxUI"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = playerGui
+
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainFrame"
+mainFrame.Size = UDim2.fromOffset(320, 360)
+mainFrame.Position = UDim2.fromScale(0.5, 0.5)
+mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+mainFrame.BackgroundColor3 = Color3.fromRGB(55, 55, 55)
+mainFrame.BorderSizePixel = 4
+mainFrame.BorderColor3 = Color3.fromRGB(20, 20, 20)
+mainFrame.Active = true
+mainFrame.Draggable = true
+mainFrame.ClipsDescendants = true
+mainFrame.Parent = screenGui
+
+-- แถบขอบด้านในสไตล์บล็อก
+local innerBorder = Instance.new("UIStroke")
+innerBorder.Color = Color3.fromRGB(130, 130, 130)
+innerBorder.Thickness = 2
+innerBorder.Parent = mainFrame
+
+-- เลเยอร์สำหรับเอฟเฟกต์ฟ้าผ่าใน UI
+local lightningLayer = Instance.new("Frame")
+lightningLayer.Size = UDim2.fromScale(1, 1)
+lightningLayer.BackgroundTransparency = 1
+lightningLayer.ZIndex = 10
+lightningLayer.Parent = mainFrame
+
+local flashOverlay = Instance.new("Frame")
+flashOverlay.Size = UDim2.fromScale(1, 1)
+flashOverlay.BackgroundColor3 = Color3.fromRGB(220, 240, 255)
+flashOverlay.BackgroundTransparency = 1
+flashOverlay.ZIndex = 9
+flashOverlay.Parent = lightningLayer
+
+local boltFrame = Instance.new("Frame")
+boltFrame.Size = UDim2.fromOffset(6, 140)
+boltFrame.Position = UDim2.new(0.5, 0, 0, -150)
+boltFrame.AnchorPoint = Vector2.new(0.5, 0)
+boltFrame.BackgroundColor3 = Color3.fromRGB(180, 235, 255)
+boltFrame.BorderSizePixel = 0
+boltFrame.ZIndex = 11
+boltFrame.Parent = lightningLayer
+
+-- หัวข้อ UI
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, 0, 0, 42)
+titleLabel.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+titleLabel.BorderSizePixel = 0
+titleLabel.Font = Enum.Font.Arcade
+titleLabel.Text = "MINECRAFT HITBOX"
+titleLabel.TextColor3 = Color3.fromRGB(255, 230, 80)
+titleLabel.TextSize = 18
+titleLabel.ZIndex = 5
+titleLabel.Parent = mainFrame
+
+-- Container สำหรับปุ่มและตัวปรับค่า
+local contentFrame = Instance.new("Frame")
+contentFrame.Size = UDim2.new(1, -24, 1, -56)
+contentFrame.Position = UDim2.fromOffset(12, 48)
+contentFrame.BackgroundTransparency = 1
+contentFrame.ZIndex = 5
+contentFrame.Parent = mainFrame
+
+local layout = Instance.new("UIListLayout")
+layout.Padding = UDim.new(0, 8)
+layout.SortOrder = Enum.SortOrder.LayoutOrder
+layout.Parent = contentFrame
+
+-- ฟังก์ชันช่วยสร้างปุ่มเปิด/ปิดและช่องกรอกตัวเลข
+local function createToggleRow(order, labelText, defaultEnabled, defaultSize, onToggle, onSizeChanged)
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, 0, 0, 42)
+	row.BackgroundColor3 = Color3.fromRGB(42, 42, 42)
+	row.BorderSizePixel = 2
+	row.BorderColor3 = Color3.fromRGB(20, 20, 20)
+	row.LayoutOrder = order
+	row.Parent = contentFrame
+
+	local toggleBtn = Instance.new("TextButton")
+	toggleBtn.Size = UDim2.new(0.65, -4, 1, -8)
+	toggleBtn.Position = UDim2.fromOffset(4, 4)
+	toggleBtn.Font = Enum.Font.GothamBold
+	toggleBtn.TextSize = 13
+	toggleBtn.TextColor3 = Color3.new(1, 1, 1)
+	toggleBtn.BackgroundColor3 = defaultEnabled and Color3.fromRGB(70, 150, 55) or Color3.fromRGB(140, 50, 50)
+	toggleBtn.Text = labelText .. ": " .. (defaultEnabled and "ON" or "OFF")
+	toggleBtn.Parent = row
+
+	local sizeBox = Instance.new("TextBox")
+	sizeBox.Size = UDim2.new(0.35, -4, 1, -8)
+	sizeBox.Position = UDim2.new(0.65, 0, 0, 4)
+	sizeBox.Font = Enum.Font.Code
+	sizeBox.TextSize = 13
+	sizeBox.TextColor3 = Color3.fromRGB(255, 255, 150)
+	sizeBox.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+	sizeBox.Text = tostring(defaultSize)
+	sizeBox.ClearTextOnFocus = false
+	sizeBox.Parent = row
+
+	local enabled = defaultEnabled
+	toggleBtn.MouseButton1Click:Connect(function()
+		enabled = not enabled
+		toggleBtn.BackgroundColor3 = enabled and Color3.fromRGB(70, 150, 55) or Color3.fromRGB(140, 50, 50)
+		toggleBtn.Text = labelText .. ": " .. (enabled and "ON" or "OFF")
+		onToggle(enabled)
+	end)
+
+	sizeBox.FocusLost:Connect(function()
+		local num = tonumber(sizeBox.Text)
+		if num then
+			num = math.clamp(num, 0.5, 20)
+			sizeBox.Text = tostring(num)
+			onSizeChanged(num)
+		else
+			sizeBox.Text = tostring(defaultSize)
+		end
+	end)
+end
+
+-- แถวที่ 1: ขยายฮิตบ็อกซ์หัว
+createToggleRow(1, "ฮิตบ็อกซ์หัว", config.HeadEnabled, config.HeadSize, function(state)
+	config.HeadEnabled = state
+end, function(val)
+	config.HeadSize = val
+end)
+
+-- แถวที่ 2: ขยายฮิตบ็อกซ์ตัว
+createToggleRow(2, "ฮิตบ็อกซ์ตัว", config.BodyEnabled, config.BodySize, function(state)
+	config.BodyEnabled = state
+end, function(val)
+	config.BodySize = val
+end)
+
+-- แถวที่ 3: ปรับความเข้ม/ความอ่อนของสี (Transparency 0.1 - 0.9)
+local transRow = Instance.new("Frame")
+transRow.Size = UDim2.new(1, 0, 0, 42)
+transRow.BackgroundColor3 = Color3.fromRGB(42, 42, 42)
+transRow.BorderSizePixel = 2
+transRow.BorderColor3 = Color3.fromRGB(20, 20, 20)
+transRow.LayoutOrder = 3
+transRow.Parent = contentFrame
+
+local transLabel = Instance.new("TextLabel")
+transLabel.Size = UDim2.new(0.65, -4, 1, 0)
+transLabel.Position = UDim2.fromOffset(6, 0)
+transLabel.BackgroundTransparency = 1
+transLabel.Font = Enum.Font.GothamBold
+transLabel.TextXAlignment = Enum.TextXAlignment.Left
+transLabel.TextColor3 = Color3.new(1, 1, 1)
+transLabel.TextSize = 12
+transLabel.Text = "ความเข้มสี (0.1 เข้ม - 0.9 อ่อน)"
+transLabel.Parent = transRow
+
+local transBox = Instance.new("TextBox")
+transBox.Size = UDim2.new(0.35, -4, 1, -8)
+transBox.Position = UDim2.new(0.65, 0, 0, 4)
+transBox.Font = Enum.Font.Code
+transBox.TextSize = 13
+transBox.TextColor3 = Color3.fromRGB(150, 255, 200)
+transBox.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+transBox.Text = tostring(config.Transparency)
+transBox.Parent = transRow
+
+transBox.FocusLost:Connect(function()
+	local num = tonumber(transBox.Text)
+	if num then
+		num = math.clamp(num, 0.05, 0.95)
+		config.Transparency = num
+		transBox.Text = string.format("%.2f", num)
+	else
+		transBox.Text = tostring(config.Transparency)
+	end
+end)
+
+-- แถวที่ 4: เลือกสีของฮิตบ็อกซ์
+local colorRow = Instance.new("Frame")
+colorRow.Size = UDim2.new(1, 0, 0, 44)
+colorRow.BackgroundColor3 = Color3.fromRGB(42, 42, 42)
+colorRow.BorderSizePixel = 2
+colorRow.BorderColor3 = Color3.fromRGB(20, 20, 20)
+colorRow.LayoutOrder = 4
+colorRow.Parent = contentFrame
+
+local presetColors = {
+	Color3.fromRGB(255, 65, 65),  -- แดง
+	Color3.fromRGB(65, 220, 95),  -- เขียว
+	Color3.fromRGB(65, 165, 255), -- ฟ้า
+	Color3.fromRGB(255, 220, 60), -- เหลือง
+	Color3.fromRGB(200, 80, 255), -- ม่วง
+}
+
+for i, col in ipairs(presetColors) do
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(0.2, -6, 1, -10)
+	btn.Position = UDim2.new((i - 1) * 0.2, 3, 0, 5)
+	btn.BackgroundColor3 = col
+	btn.BorderSizePixel = 2
+	btn.BorderColor3 = Color3.fromRGB(20, 20, 20)
+	btn.Text = ""
+	btn.Parent = colorRow
+
+	btn.MouseButton1Click:Connect(function()
+		config.Color = col
+	end)
+end
+
+-- ==========================================
+-- แอนิเมชัน UI เคลื่อนไหว + ฟ้าผ่าลงมา
+-- ==========================================
+local function triggerLightningStrike()
+	local randomX = math.random(40, 280)
+	boltFrame.Position = UDim2.fromOffset(randomX, -150)
+	boltFrame.Size = UDim2.fromOffset(math.random(5, 10), 150)
+
+	local strikeTween = TweenService:Create(
+		boltFrame,
+		TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+		{ Position = UDim2.fromOffset(randomX, 240) }
+	)
+
+	local flashIn = TweenService:Create(
+		flashOverlay,
+		TweenInfo.new(0.06, Enum.EasingStyle.Linear),
+		{ BackgroundTransparency = 0.45 }
+	)
+
+	local flashOut = TweenService:Create(
+		flashOverlay,
+		TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ BackgroundTransparency = 1 }
+	)
+
+	strikeTween:Play()
+	strikeTween.Completed:Connect(function()
+		flashIn:Play()
+		flashIn.Completed:Connect(function()
+			flashOut:Play()
+		end)
+		boltFrame.Position = UDim2.fromOffset(randomX, -150)
+	end)
+end
+
+-- ขยับหน้าต่างลอยเบา ๆ แบบต่อเนื่อง
+task.spawn(function()
+	while mainFrame.Parent do
+		local bobUp = TweenService:Create(
+			mainFrame,
+			TweenInfo.new(1.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut),
+			{ Position = UDim2.new(0.5, 0, 0.485, 0) }
+		)
+		local bobDown = TweenService:Create(
+			mainFrame,
+			TweenInfo.new(1.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut),
+			{ Position = UDim2.new(0.5, 0, 0.515, 0) }
+		)
+		bobUp:Play()
+		bobUp.Completed:Wait()
+		bobDown:Play()
+		bobDown.Completed:Wait()
+	end
+end)
+
+-- สุ่มฟ้าผ่าลงมาเป็นระยะ
+task.spawn(function()
+	while mainFrame.Parent do
+		task.wait(math.random(2, 4))
+		triggerLightningStrike()
+	end
+end)
+
+-- ==========================================
+-- อัปเดตฮิตบ็อกซ์หัวและตัวของเป้าหมายใน Workspace
+-- ==========================================
+local function getBodyPart(character: Model)
+	return character:FindFirstChild("HumanoidRootPart")
+		or character:FindFirstChild("UpperTorso")
+		or character:FindFirstChild("Torso")
+end
+
+local function updatePartHitbox(part: BasePart?, enabled: boolean, sizeVal: number)
+	if not part or not part:IsA("BasePart") then return end
+
+	if not originalSizes[part] then
+		originalSizes[part] = part.Size
+	end
+
+	if enabled then
+		part.Size = Vector3.new(sizeVal, sizeVal, sizeVal)
+		part.Color = config.Color
+		part.Transparency = config.Transparency
+		part.Material = Enum.Material.Neon
+		part.CanCollide = false
+	else
+		part.Size = originalSizes[part]
+		part.Transparency = 1
+		part.Material = Enum.Material.Plastic
+	end
+end
+
+RunService.RenderStepped:Connect(function()
+	for _, model in ipairs(workspace:GetChildren()) do
+		if model:IsA("Model") and model ~= player.Character and model:FindFirstChildOfClass("Humanoid") then
+			local head = model:FindFirstChild("Head")
+			local body = getBodyPart(model)
+
+			updatePartHitbox(head, config.HeadEnabled, config.HeadSize)
+			updatePartHitbox(body, config.BodyEnabled, config.BodySize)
+		end
+	end
+end)
