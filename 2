@@ -1,0 +1,401 @@
+-- LocalScript: วางไว้ใน StarterPlayer -> StarterPlayerScripts
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+-- ป้องกันการสร้าง UI ซ้ำ
+if PlayerGui:FindFirstChild("MinecraftHitboxUI") then
+	PlayerGui.MinecraftHitboxUI:Destroy()
+end
+
+-- ==========================================
+-- การตั้งค่าเริ่มต้น (Configuration)
+-- ==========================================
+local Config = {
+	HeadEnabled = false,
+	HeadSize = 2,
+	BodyEnabled = false,
+	BodySize = 2,
+	-- ค่าสี HSV (Hue: 0-1, Saturation: 0-1, Value/ความสว่าง: 0-1)
+	Hue = 0,         -- สีแดงเริ่มต้น
+	Saturation = 1,  -- ความสดของสี
+	Value = 1,       -- ความสว่าง (เข้ม/อ่อน)
+	Transparency = 0.5
+}
+
+local function GetCurrentColor()
+	return Color3.fromHSV(Config.Hue, Config.Saturation, Config.Value)
+end
+
+-- ==========================================
+-- สร้าง ScreenGui (ResetOnSpawn = false เพื่อไม่ให้หายเมื่อตาย)
+-- ==========================================
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "MinecraftHitboxUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Parent = PlayerGui
+
+-- ==========================================
+-- ปุ่มเปิด/ปิด UI สไตล์ Minecraft
+-- ==========================================
+local ToggleBtn = Instance.new("TextButton")
+ToggleBtn.Name = "ToggleBtn"
+ToggleBtn.Size = UDim2.new(0, 110, 0, 35)
+ToggleBtn.Position = UDim2.new(0, 15, 0, 15)
+ToggleBtn.BackgroundColor3 = Color3.fromRGB(110, 110, 110)
+ToggleBtn.BorderColor3 = Color3.fromRGB(25, 25, 25)
+ToggleBtn.BorderSizePixel = 3
+ToggleBtn.Font = Enum.Font.Code
+ToggleBtn.Text = "[ MC MENU ]"
+ToggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ToggleBtn.TextSize = 14
+ToggleBtn.Parent = ScreenGui
+
+-- ==========================================
+-- หน้าต่างหลักสไตล์ Minecraft
+-- ==========================================
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(0, 360, 0, 420)
+MainFrame.Position = UDim2.new(0.5, -180, 0.5, -210)
+MainFrame.BackgroundColor3 = Color3.fromRGB(198, 198, 198) -- สีเทาสไตล์ช่องเก็บของ MC
+MainFrame.BorderColor3 = Color3.fromRGB(0, 0, 0)
+MainFrame.BorderSizePixel = 4
+MainFrame.ClipsDescendants = true
+MainFrame.Active = true
+MainFrame.Draggable = true -- ลากย้ายหน้าต่างได้
+MainFrame.Parent = ScreenGui
+
+-- ขอบนูนด้านในสไตล์ Minecraft
+local InnerBorder = Instance.new("UIStroke")
+InnerBorder.Color = Color3.fromRGB(85, 85, 85)
+InnerBorder.Thickness = 3
+InnerBorder.Parent = MainFrame
+
+-- ==========================================
+-- เอฟเฟกต์ฝนตก & ฟ้าผ่าภายในหน้าต่าง UI
+-- ==========================================
+local WeatherContainer = Instance.new("Frame")
+WeatherContainer.Name = "WeatherContainer"
+WeatherContainer.Size = UDim2.new(1, 0, 1, 0)
+WeatherContainer.BackgroundColor3 = Color3.fromRGB(20, 25, 35)
+WeatherContainer.BackgroundTransparency = 0.35 -- บรรยากาศมืดครึ้มเหมือนฝนตก
+WeatherContainer.BorderSizePixel = 0
+WeatherContainer.ZIndex = 1
+WeatherContainer.Parent = MainFrame
+
+-- แผ่นแฟลชสำหรับฟ้าผ่า
+local LightningFlash = Instance.new("Frame")
+LightningFlash.Name = "LightningFlash"
+LightningFlash.Size = UDim2.new(1, 0, 1, 0)
+LightningFlash.BackgroundColor3 = Color3.fromRGB(230, 245, 255)
+LightningFlash.BackgroundTransparency = 1
+LightningFlash.BorderSizePixel = 0
+LightningFlash.ZIndex = 2
+LightningFlash.Parent = WeatherContainer
+
+-- ระบบจำลองเม็ดฝนตกตลอดเวลา
+task.spawn(function()
+	while ScreenGui.Parent do
+		if MainFrame.Visible then
+			local drop = Instance.new("Frame")
+			drop.Size = UDim2.new(0, 2, 0, math.random(10, 18))
+			drop.Position = UDim2.new(math.random(), 0, -0.05, 0)
+			drop.BackgroundColor3 = Color3.fromRGB(120, 180, 255)
+			drop.BackgroundTransparency = 0.3
+			drop.BorderSizePixel = 0
+			drop.ZIndex = 1
+			drop.Parent = WeatherContainer
+
+			local tween = TweenService:Create(drop, TweenInfo.new(0.45, Enum.EasingStyle.Linear), {
+				Position = UDim2.new(drop.Position.X.Scale - 0.05, 0, 1.05, 0)
+			})
+			tween:Play()
+			tween.Completed:Connect(function()
+				drop:Destroy()
+			end)
+		end
+		task.wait(0.03)
+	end
+end)
+
+-- ระบบจำลองสายฟ้าผ่าและแสงแฟลชตลอดเวลา
+task.spawn(function()
+	while ScreenGui.Parent do
+		task.wait(math.random(15, 35) / 10) -- สุ่มผ่าทุก 1.5 - 3.5 วินาที
+		if MainFrame.Visible then
+			-- สร้างเส้นสายฟ้าหยักๆ
+			local startX = math.random(20, 340)
+			local currentY = 0
+			local bolts = {}
+			
+			for i = 1, 8 do
+				local nextX = startX + math.random(-25, 25)
+				local nextY = currentY + 55
+				local bolt = Instance.new("Frame")
+				bolt.Size = UDim2.new(0, 3, 0, 58)
+				bolt.Position = UDim2.new(0, (startX + nextX)/2, 0, currentY)
+				bolt.Rotation = math.deg(math.atan2(nextX - startX, 55))
+				bolt.BackgroundColor3 = Color3.fromRGB(255, 255, 220)
+				bolt.BorderSizePixel = 0
+				bolt.ZIndex = 2
+				bolt.Parent = WeatherContainer
+				table.insert(bolts, bolt)
+				startX = nextX
+				currentY = nextY
+			end
+
+			-- เอฟเฟกต์แสงฟ้าแลบกระพริบ
+			LightningFlash.BackgroundTransparency = 0.2
+			task.wait(0.06)
+			LightningFlash.BackgroundTransparency = 0.85
+			task.wait(0.05)
+			LightningFlash.BackgroundTransparency = 0.3
+			task.wait(0.08)
+			LightningFlash.BackgroundTransparency = 1
+
+			for _, b in ipairs(bolts) do
+				b:Destroy()
+			end
+		end
+	end
+end)
+
+-- ==========================================
+-- ส่วนเนื้อหาเมนู (อยู่เหนือชั้นฝนและฟ้าผ่า ZIndex = 5)
+-- ==========================================
+local ContentFrame = Instance.new("Frame")
+ContentFrame.Size = UDim2.new(1, -20, 1, -20)
+ContentFrame.Position = UDim2.new(0, 10, 0, 10)
+ContentFrame.BackgroundTransparency = 1
+ContentFrame.ZIndex = 5
+ContentFrame.Parent = MainFrame
+
+-- หัวข้อหน้าต่าง
+local TitleLabel = Instance.new("TextLabel")
+TitleLabel.Size = UDim2.new(1, 0, 0, 30)
+TitleLabel.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+TitleLabel.BorderColor3 = Color3.fromRGB(20, 20, 20)
+TitleLabel.BorderSizePixel = 2
+TitleLabel.Font = Enum.Font.Code
+TitleLabel.Text = "MINECRAFT HITBOX EXPANDER"
+TitleLabel.TextColor3 = Color3.fromRGB(255, 255, 85) -- สีเหลืองข้อความ MC
+TitleLabel.TextSize = 15
+TitleLabel.ZIndex = 5
+TitleLabel.Parent = ContentFrame
+
+-- ฟังก์ชันช่วยสร้างปุ่มสไตล์ MC
+local function CreateMCButton(text, posY)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, 0, 0, 32)
+	btn.Position = UDim2.new(0, 0, 0, posY)
+	btn.BackgroundColor3 = Color3.fromRGB(115, 115, 115)
+	btn.BorderColor3 = Color3.fromRGB(25, 25, 25)
+	btn.BorderSizePixel = 2
+	btn.Font = Enum.Font.Code
+	btn.Text = text
+	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	btn.TextSize = 14
+	btn.ZIndex = 5
+	btn.Parent = ContentFrame
+	return btn
+end
+
+-- ฟังก์ชันช่วยสร้างแถบเลื่อน (Slider)
+local function CreateMCSlider(labelText, posY, minVal, maxVal, defaultVal, callback)
+	local container = Instance.new("Frame")
+	container.Size = UDim2.new(1, 0, 0, 42)
+	container.Position = UDim2.new(0, 0, 0, posY)
+	container.BackgroundTransparency = 1
+	container.ZIndex = 5
+	container.Parent = ContentFrame
+
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.new(1, 0, 0, 18)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.Code
+	label.Text = labelText .. ": " .. string.format("%.2f", defaultVal)
+	label.TextColor3 = Color3.fromRGB(255, 255, 255)
+	label.TextStrokeTransparency = 0.5
+	label.TextSize = 13
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	label.ZIndex = 5
+	label.Parent = container
+
+	local track = Instance.new("TextButton")
+	track.Size = UDim2.new(1, 0, 0, 18)
+	track.Position = UDim2.new(0, 0, 0, 20)
+	track.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+	track.BorderColor3 = Color3.fromRGB(15, 15, 15)
+	track.BorderSizePixel = 2
+	track.Text = ""
+	track.AutoButtonColor = false
+	track.ZIndex = 5
+	track.Parent = container
+
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.new((defaultVal - minVal) / (maxVal - minVal), 0, 1, 0)
+	fill.BackgroundColor3 = Color3.fromRGB(85, 170, 85) -- สีเขียวหญ้า MC
+	fill.BorderSizePixel = 0
+	fill.ZIndex = 6
+	fill.Parent = track
+
+	local knob = Instance.new("Frame")
+	knob.Size = UDim2.new(0, 10, 1, 4)
+	knob.Position = UDim2.new((defaultVal - minVal) / (maxVal - minVal), -5, 0, -2)
+	knob.BackgroundColor3 = Color3.fromRGB(200, 200, 200)
+	knob.BorderColor3 = Color3.fromRGB(0, 0, 0)
+	knob.BorderSizePixel = 2
+	knob.ZIndex = 7
+	knob.Parent = track
+
+	local dragging = false
+	local function updateSlider(input)
+		local relX = math.clamp((input.Position.X - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
+		local value = minVal + (maxVal - minVal) * relX
+		fill.Size = UDim2.new(relX, 0, 1, 0)
+		knob.Position = UDim2.new(relX, -5, 0, -2)
+		label.Text = labelText .. ": " .. string.format("%.2f", value)
+		callback(value)
+	end
+
+	track.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			updateSlider(input)
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			updateSlider(input)
+		end
+	end)
+end
+
+-- ==========================================
+-- ฟังก์ชันที่ 1: ขยายฮิตบล็อกหัว
+-- ==========================================
+local HeadToggleBtn = CreateMCButton("Head Hitbox: [ OFF ]", 40)
+HeadToggleBtn.MouseButton1Click:Connect(function()
+	Config.HeadEnabled = not Config.HeadEnabled
+	HeadToggleBtn.Text = Config.HeadEnabled and "Head Hitbox: [ ON ]" or "Head Hitbox: [ OFF ]"
+	HeadToggleBtn.BackgroundColor3 = Config.HeadEnabled and Color3.fromRGB(70, 140, 70) or Color3.fromRGB(115, 115, 115)
+end)
+
+CreateMCSlider("Head Size (ขนาดหัว)", 78, 1, 15, Config.HeadSize, function(val)
+	Config.HeadSize = val
+end)
+
+-- ==========================================
+-- ฟังก์ชันที่ 2: ขยายฮิตบ็อกซ์ตัว
+-- ==========================================
+local BodyToggleBtn = CreateMCButton("Body Hitbox: [ OFF ]", 130)
+BodyToggleBtn.MouseButton1Click:Connect(function()
+	Config.BodyEnabled = not Config.BodyEnabled
+	BodyToggleBtn.Text = Config.BodyEnabled and "Body Hitbox: [ ON ]" or "Body Hitbox: [ OFF ]"
+	BodyToggleBtn.BackgroundColor3 = Config.BodyEnabled and Color3.fromRGB(70, 140, 70) or Color3.fromRGB(115, 115, 115)
+end)
+
+CreateMCSlider("Body Size (ขนาดตัว)", 168, 2, 20, Config.BodySize, function(val)
+	Config.BodySize = val
+end)
+
+-- ==========================================
+-- ส่วนปรับสีและระดับความเข้ม/อ่อนของ Hitbox
+-- ==========================================
+local ColorPreview = Instance.new("TextLabel")
+ColorPreview.Size = UDim2.new(1, 0, 0, 26)
+ColorPreview.Position = UDim2.new(0, 0, 0, 222)
+ColorPreview.BackgroundColor3 = GetCurrentColor()
+ColorPreview.BorderColor3 = Color3.fromRGB(20, 20, 20)
+ColorPreview.BorderSizePixel = 2
+ColorPreview.Font = Enum.Font.Code
+ColorPreview.Text = "HITBOX COLOR PREVIEW"
+ColorPreview.TextColor3 = Color3.fromRGB(255, 255, 255)
+ColorPreview.TextStrokeTransparency = 0.4
+ColorPreview.TextSize = 13
+ColorPreview.ZIndex = 5
+ColorPreview.Parent = ContentFrame
+
+local function UpdatePreview()
+	ColorPreview.BackgroundColor3 = GetCurrentColor()
+end
+
+-- แถบเลือกเฉดสี (Hue)
+CreateMCSlider("Color Hue (เลือกสี)", 254, 0, 1, Config.Hue, function(val)
+	Config.Hue = val
+	UpdatePreview()
+end)
+
+-- แถบปรับความเข้ม/อ่อน (Value / Brightness)
+CreateMCSlider("Shade Dark/Light (เข้ม - อ่อน)", 300, 0.1, 1, Config.Value, function(val)
+	Config.Value = val
+	UpdatePreview()
+end)
+
+-- แถบปรับความสดของสี (Saturation - สีซีด/สีสด)
+CreateMCSlider("Color Vividness (ความสดของสี)", 346, 0, 1, Config.Saturation, function(val)
+	Config.Saturation = val
+	UpdatePreview()
+end)
+
+-- ปุ่มเปิด/ปิดหน้าต่าง
+ToggleBtn.MouseButton1Click:Connect(function()
+	MainFrame.Visible = not MainFrame.Visible
+end)
+
+-- ==========================================
+-- ลูปอัปเดต Hitbox ของผู้เล่นอื่นในเซิร์ฟเวอร์
+-- ==========================================
+RunService.RenderStepped:Connect(function()
+	local currentColor = GetCurrentColor()
+
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player ~= LocalPlayer and player.Character then
+			local char = player.Character
+			local head = char:FindFirstChild("Head")
+			local hrp = char:FindFirstChild("HumanoidRootPart")
+
+			-- จัดการ Head Hitbox
+			if head and head:IsA("BasePart") then
+				if Config.HeadEnabled then
+					head.Size = Vector3.new(Config.HeadSize, Config.HeadSize, Config.HeadSize)
+					head.Color = currentColor
+					head.Transparency = Config.Transparency
+					head.Material = Enum.Material.Neon
+					head.CanCollide = false
+				else
+					head.Size = Vector3.new(1.2, 1, 1)
+					head.Transparency = 0
+					head.Material = Enum.Material.Plastic
+				end
+			end
+
+			-- จัดการ Body Hitbox (HumanoidRootPart)
+			if hrp and hrp:IsA("BasePart") then
+				if Config.BodyEnabled then
+					hrp.Size = Vector3.new(Config.BodySize, Config.BodySize, Config.BodySize)
+					hrp.Color = currentColor
+					hrp.Transparency = Config.Transparency
+					hrp.Material = Enum.Material.Neon
+					hrp.CanCollide = false
+				else
+					hrp.Size = Vector3.new(2, 2, 1)
+					hrp.Transparency = 1
+				end
+			end
+		end
+	end
+end)
